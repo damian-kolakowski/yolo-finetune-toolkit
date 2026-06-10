@@ -1,0 +1,1157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Image Labeler</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    /* ── Themes ── */
+    :root {
+      --accent:       #5b8dee;
+      --bg:           #1a1a2e;
+      --bar-bg:       #16213e;
+      --bar-border:   #0f3460;
+      --canvas-bg:    #12122a;
+      --sidebar-bg:   #16213e;
+      --sidebar-bdr:  #0f3460;
+      --text:         #e0e0e0;
+      --text-muted:   #a0a0c0;
+      --text-dim:     #5070b0;
+      --item-bg:      #0f1e40;
+      --item-bdr:     #1a3060;
+      --item-bdr-hov: #3050a0;
+      --item-sel-bg:  #1a1040;
+      --input-bg:     #0a1530;
+      --input-bdr:    #1a3060;
+      --mode-bg:      #0f3460;
+      --drop-color:   #5060a0;
+      --drop-bdr:     #2a2a60;
+      --scroll-track: #0a1030;
+      --scroll-thumb: #1a3060;
+      --btn-sec-bg:   #0f3460;
+      --btn-sec-text: #e0e0e0;
+      --coords-color: #4060a0;
+      --label-color:  #6080b0;
+    }
+
+    body.light {
+      --accent:       #3d62d4;
+      --bg:           #f0f2f7;
+      --bar-bg:       #ffffff;
+      --bar-border:   #d0d5e8;
+      --canvas-bg:    #e4e8f4;
+      --sidebar-bg:   #ffffff;
+      --sidebar-bdr:  #d0d5e8;
+      --text:         #1a1a2e;
+      --text-muted:   #5560a0;
+      --text-dim:     #7080c0;
+      --item-bg:      #f5f7ff;
+      --item-bdr:     #d0d5e8;
+      --item-bdr-hov: #8090d0;
+      --item-sel-bg:  #ede8ff;
+      --input-bg:     #f8f9ff;
+      --input-bdr:    #c0c8e8;
+      --mode-bg:      #e0e4f8;
+      --drop-color:   #8090c0;
+      --drop-bdr:     #b0bce8;
+      --scroll-track: #e0e4f0;
+      --scroll-thumb: #b0bce8;
+      --btn-sec-bg:   #e0e4f8;
+      --btn-sec-text: #1a1a2e;
+      --coords-color: #8090c0;
+      --label-color:  #6070a0;
+    }
+
+    body {
+      font-family: system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* ── Top bar ── */
+    #topbar {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 8px 16px;
+      background: var(--bar-bg);
+      border-bottom: 1px solid var(--bar-border);
+      flex-shrink: 0;
+    }
+    #topbar h1 { font-size: 16px; font-weight: 600; color: var(--accent); margin-right: 8px; }
+
+    button {
+      padding: 6px 14px;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 500;
+      transition: opacity .15s;
+    }
+    button:hover { opacity: .85; }
+    button:disabled { opacity: .4; cursor: default; }
+
+    .btn-primary  { background: var(--accent); color: #fff; }
+    .btn-secondary { background: var(--btn-sec-bg); color: var(--btn-sec-text); }
+    .btn-danger   { background: #7b2d3e; color: #fff; }
+    .btn-success  { background: #1a6b4a; color: #fff; }
+    .btn-theme    { background: var(--mode-bg); color: var(--text-muted); font-size: 16px; padding: 4px 10px; }
+
+    #btn-autonext {
+      background: var(--mode-bg);
+      color: var(--text-muted);
+      border: 1.5px solid transparent;
+      transition: background .15s, color .15s, border-color .15s;
+    }
+    #btn-autonext.active {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+
+    #nav-info {
+      font-size: 13px;
+      color: var(--text-muted);
+      min-width: 90px;
+      text-align: center;
+    }
+
+    #mode-indicator {
+      margin-left: auto;
+      font-size: 12px;
+      color: var(--text-muted);
+      padding: 4px 10px;
+      background: var(--mode-bg);
+      border-radius: 12px;
+    }
+
+    /* ── Main layout ── */
+    #main {
+      display: flex;
+      flex: 1;
+      overflow: hidden;
+    }
+
+    /* ── Canvas area ── */
+    #canvas-wrap {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: auto;
+      background: var(--canvas-bg);
+      position: relative;
+      padding: 24px 0;
+    }
+
+    #canvas-container {
+      position: relative;
+      display: inline-block;
+      line-height: 0;
+    }
+
+    #base-img {
+      display: block;
+      max-width: 100%;
+      max-height: calc(100vh - 56px - 48px);
+      user-select: none;
+      pointer-events: none;
+    }
+
+    #label-canvas {
+      position: absolute;
+      top: 0; left: 0;
+      width: 100%;
+      height: 100%;
+    }
+
+    #drop-zone {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      color: var(--drop-color);
+      font-size: 16px;
+      width: 100%;
+      height: 100%;
+      border: 2px dashed var(--drop-bdr);
+      border-radius: 12px;
+      margin: 24px;
+    }
+    #drop-zone svg { opacity: .4; }
+
+    /* ── Sidebar ── */
+    #sidebar {
+      width: 260px;
+      background: var(--sidebar-bg);
+      border-left: 1px solid var(--sidebar-bdr);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+
+    #sidebar-header {
+      padding: 10px 14px;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+      color: var(--text-dim);
+      border-bottom: 1px solid var(--sidebar-bdr);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    #rect-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .rect-item {
+      background: var(--item-bg);
+      border: 1px solid var(--item-bdr);
+      border-radius: 6px;
+      padding: 8px 10px;
+      cursor: pointer;
+      transition: border-color .15s;
+    }
+    .rect-item:hover { border-color: var(--item-bdr-hov); }
+    .rect-item.selected { border-color: var(--accent); background: var(--item-sel-bg); }
+
+    .rect-item-top {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .rect-color-dot {
+      width: 10px; height: 10px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .rect-label-text {
+      font-size: 13px;
+      flex: 1;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .rect-delete-btn {
+      background: transparent;
+      color: #7b2d3e;
+      padding: 0 4px;
+      font-size: 16px;
+      line-height: 1;
+      border-radius: 4px;
+    }
+    .rect-delete-btn:hover { background: #7b2d3e; color: #fff; opacity: 1; }
+
+    .rect-coords {
+      font-size: 11px;
+      color: var(--coords-color);
+      margin-top: 4px;
+    }
+
+    /* ── Label editor ── */
+    #label-editor {
+      border-top: 1px solid var(--sidebar-bdr);
+      padding: 12px;
+      display: none;
+      flex-direction: column;
+      gap: 8px;
+    }
+    #label-editor.visible { display: flex; }
+    #label-editor label { font-size: 12px; color: var(--label-color); }
+    #label-input {
+      background: var(--input-bg);
+      border: 1px solid var(--input-bdr);
+      border-radius: 6px;
+      color: var(--text);
+      padding: 6px 10px;
+      font-size: 13px;
+      outline: none;
+      width: 100%;
+    }
+    #label-input:focus { border-color: var(--accent); }
+
+    /* ── Presets ── */
+    #preset-area {
+      border-top: 1px solid var(--sidebar-bdr);
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    #preset-area label { font-size: 12px; color: var(--label-color); }
+
+    #preset-row {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+    #preset-select {
+      flex: 1;
+      background: var(--input-bg);
+      border: 1px solid var(--input-bdr);
+      border-radius: 6px;
+      color: var(--text);
+      padding: 5px 8px;
+      font-size: 12px;
+      outline: none;
+      cursor: pointer;
+    }
+    #preset-select:focus { border-color: var(--accent); }
+
+    .btn-preset-manage {
+      background: var(--mode-bg);
+      color: var(--text-muted);
+      padding: 4px 8px;
+      font-size: 14px;
+      border-radius: 6px;
+    }
+
+    #preset-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+    .preset-chip {
+      padding: 3px 10px;
+      border-radius: 12px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: opacity .15s, transform .1s;
+      color: #fff;
+    }
+    .preset-chip:hover { opacity: .82; transform: scale(1.05); }
+
+    /* ── Preset modal ── */
+    #preset-modal {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,.6);
+      z-index: 100;
+      align-items: center;
+      justify-content: center;
+    }
+    #preset-modal.open { display: flex; }
+    #preset-modal-box {
+      background: var(--bar-bg);
+      border: 1px solid var(--bar-border);
+      border-radius: 12px;
+      padding: 24px;
+      width: 420px;
+      max-height: 80vh;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      overflow: hidden;
+    }
+    #preset-modal-box h2 { font-size: 15px; font-weight: 700; color: var(--accent); }
+
+    .modal-row { display: flex; gap: 8px; align-items: center; }
+    .modal-input {
+      flex: 1;
+      background: var(--input-bg);
+      border: 1px solid var(--input-bdr);
+      border-radius: 6px;
+      color: var(--text);
+      padding: 6px 10px;
+      font-size: 13px;
+      outline: none;
+    }
+    .modal-input:focus { border-color: var(--accent); }
+
+    #modal-preset-list { overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+    .modal-preset-item {
+      background: var(--item-bg);
+      border: 1px solid var(--item-bdr);
+      border-radius: 8px;
+      padding: 10px 12px;
+    }
+    .modal-preset-header {
+      display: flex; align-items: center; gap: 8px; margin-bottom: 6px;
+    }
+    .modal-preset-name {
+      font-size: 13px; font-weight: 600; flex: 1; color: var(--text);
+    }
+    .modal-preset-del { background: transparent; color: #7b2d3e; padding: 0 4px; font-size: 16px; }
+    .modal-preset-del:hover { background: #7b2d3e; color: #fff; opacity: 1; }
+
+    .modal-label-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+    .modal-label-chip {
+      display: flex; align-items: center; gap: 4px;
+      padding: 2px 8px; border-radius: 10px; font-size: 11px;
+      background: var(--mode-bg); color: var(--text-muted);
+      border: 1px solid var(--item-bdr);
+    }
+    .modal-label-chip-del {
+      background: transparent; color: inherit; padding: 0; font-size: 13px; cursor: pointer;
+      border: none; line-height: 1;
+    }
+    .modal-label-chip-del:hover { color: #e06070; opacity: 1; }
+
+    .modal-add-label-row { display: flex; gap: 6px; }
+    .modal-add-label-row input { font-size: 12px; padding: 4px 8px; }
+    .modal-add-label-row button { padding: 4px 10px; font-size: 12px; }
+
+    /* ── Export area ── */
+    #export-area {
+      border-top: 1px solid var(--sidebar-bdr);
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    /* ── Scrollbar ── */
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: var(--scroll-track); }
+    ::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: 3px; }
+  </style>
+</head>
+<body>
+
+<!-- Top bar -->
+<div id="topbar">
+  <h1>Image Labeler</h1>
+  <button class="btn-primary" id="btn-open">Open Images</button>
+  <input type="file" id="file-input" accept="image/*" multiple style="display:none" />
+  <button class="btn-secondary" id="btn-prev" disabled>&#8592; Prev</button>
+  <span id="nav-info">No images</span>
+  <button class="btn-secondary" id="btn-next" disabled>Next &#8594;</button>
+  <span id="mode-indicator">Draw mode</span>
+  <button id="btn-autonext" title="Annotate & Move to Next: auto-advance when a label is confirmed">Annotate &amp; Next</button>
+  <button class="btn-theme" id="btn-theme" title="Toggle theme">🌙</button>
+</div>
+
+<!-- Main -->
+<div id="main">
+  <!-- Canvas -->
+  <div id="canvas-wrap">
+    <div id="drop-zone">
+      <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+        <rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M15 3v18M3 9h18M3 15h18"/>
+      </svg>
+      <span>Click "Open Images" to get started</span>
+    </div>
+    <div id="canvas-container" style="display:none">
+      <img id="base-img" alt="" draggable="false" />
+      <canvas id="label-canvas"></canvas>
+    </div>
+  </div>
+
+  <!-- Sidebar -->
+  <div id="sidebar">
+    <div id="sidebar-header">
+      <span>Annotations</span>
+      <span id="rect-count">0</span>
+    </div>
+    <div id="rect-list"></div>
+    <div id="preset-area">
+      <label>Label preset</label>
+      <div id="preset-row">
+        <select id="preset-select"><option value="">— None —</option></select>
+        <button class="btn-preset-manage" id="btn-manage-presets" title="Manage presets">⚙</button>
+      </div>
+      <div id="preset-chips"></div>
+    </div>
+    <div id="label-editor">
+      <label>Label</label>
+      <input id="label-input" type="text" placeholder="Enter label..." />
+    </div>
+    <div id="export-area">
+      <button class="btn-success" id="btn-export">Export JSON</button>
+      <button class="btn-secondary" id="btn-export-yolo">Export YOLO</button>
+    </div>
+  </div>
+</div>
+
+<!-- Preset manager modal -->
+<div id="preset-modal">
+  <div id="preset-modal-box">
+    <h2>Manage Presets</h2>
+    <div class="modal-row">
+      <input class="modal-input" id="modal-new-preset" placeholder="New preset name…" />
+      <button class="btn-primary" id="modal-add-preset-btn">Add</button>
+    </div>
+    <div id="modal-preset-list"></div>
+    <div style="display:flex;justify-content:flex-end">
+      <button class="btn-secondary" id="modal-close-btn">Close</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ── State ────────────────────────────────────────────────────────────────────
+const HANDLE_SIZE = 8;
+const HANDLE_HIT  = 10;
+const MIN_SIZE    = 10;
+
+const COLORS = [
+  '#e94560','#f59e0b','#10b981','#3b82f6','#8b5cf6',
+  '#ec4899','#06b6d4','#84cc16','#f97316','#6366f1'
+];
+
+let images     = [];   // { file, url, rects }
+let imgIdx     = -1;
+let selectedId = null;
+let colorIdx   = 0;
+let nextId     = 1;
+let lastLabel  = '';
+
+// mouse interaction
+let mouse = { state: 'idle', startX: 0, startY: 0, rectId: null, handle: null, origRect: null };
+
+// ── DOM refs ─────────────────────────────────────────────────────────────────
+const fileInput   = document.getElementById('file-input');
+const btnOpen     = document.getElementById('btn-open');
+const btnPrev     = document.getElementById('btn-prev');
+const btnNext     = document.getElementById('btn-next');
+const navInfo     = document.getElementById('nav-info');
+const modeInd     = document.getElementById('mode-indicator');
+const dropZone    = document.getElementById('drop-zone');
+const canvasCont  = document.getElementById('canvas-container');
+const baseImg     = document.getElementById('base-img');
+const canvas      = document.getElementById('label-canvas');
+const ctx         = canvas.getContext('2d');
+const rectList    = document.getElementById('rect-list');
+const rectCount   = document.getElementById('rect-count');
+const labelEditor = document.getElementById('label-editor');
+const labelInput  = document.getElementById('label-input');
+const btnExport   = document.getElementById('btn-export');
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+function currentImg() { return imgIdx >= 0 ? images[imgIdx] : null; }
+function currentRects() { const i = currentImg(); return i ? i.rects : []; }
+
+function getRect(id) { return currentRects().find(r => r.id === id); }
+
+function normalizeRect(r) {
+  return {
+    ...r,
+    x: r.w < 0 ? r.x + r.w : r.x,
+    y: r.h < 0 ? r.y + r.h : r.y,
+    w: Math.abs(r.w),
+    h: Math.abs(r.h),
+  };
+}
+
+function scalePoint(cx, cy) {
+  const rect = canvas.getBoundingClientRect();
+  const scaleX = canvas.width  / rect.width;
+  const scaleY = canvas.height / rect.height;
+  return { x: (cx - rect.left) * scaleX, y: (cy - rect.top) * scaleY };
+}
+
+// corners: tl, tr, br, bl
+function corners(r) {
+  return [
+    { name: 'tl', x: r.x,       y: r.y       },
+    { name: 'tr', x: r.x + r.w, y: r.y       },
+    { name: 'br', x: r.x + r.w, y: r.y + r.h },
+    { name: 'bl', x: r.x,       y: r.y + r.h },
+  ];
+}
+
+function hitHandle(r, px, py) {
+  for (const c of corners(r)) {
+    if (Math.abs(px - c.x) <= HANDLE_HIT && Math.abs(py - c.y) <= HANDLE_HIT) return c.name;
+  }
+  return null;
+}
+
+function hitRect(r, px, py) {
+  return px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h;
+}
+
+function pickColor() {
+  const c = COLORS[colorIdx % COLORS.length];
+  colorIdx++;
+  return c;
+}
+
+// ── Rendering ─────────────────────────────────────────────────────────────────
+function draw() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  for (const r of currentRects()) {
+    const nr = normalizeRect(r);
+    const sel = r.id === selectedId;
+    const alpha = sel ? 0.25 : 0.12;
+
+    ctx.save();
+    ctx.fillStyle = r.color + Math.round(alpha * 255).toString(16).padStart(2, '0');
+    ctx.fillRect(nr.x, nr.y, nr.w, nr.h);
+    ctx.strokeStyle = r.color;
+    ctx.lineWidth = sel ? 2.5 : 1.5;
+    ctx.setLineDash(sel ? [] : [5, 3]);
+    ctx.strokeRect(nr.x, nr.y, nr.w, nr.h);
+    ctx.setLineDash([]);
+
+    // label tag
+    if (r.label) {
+      const pad = 4;
+      ctx.font = 'bold 12px system-ui';
+      const tw = ctx.measureText(r.label).width;
+      const th = 16;
+      const tx = nr.x + 2;
+      const ty = nr.y - th - 2 < 0 ? nr.y + 2 : nr.y - th - 2;
+      ctx.fillStyle = r.color;
+      ctx.beginPath();
+      ctx.roundRect(tx, ty, tw + pad * 2, th, 3);
+      ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.fillText(r.label, tx + pad, ty + 12);
+    }
+
+    // handles
+    if (sel) {
+      for (const c of corners(nr)) {
+        ctx.fillStyle = '#fff';
+        ctx.strokeStyle = r.color;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.rect(c.x - HANDLE_SIZE / 2, c.y - HANDLE_SIZE / 2, HANDLE_SIZE, HANDLE_SIZE);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+}
+
+// ── Cursor ───────────────────────────────────────────────────────────────────
+const RESIZE_CURSORS = { tl: 'nwse-resize', br: 'nwse-resize', tr: 'nesw-resize', bl: 'nesw-resize' };
+
+function updateCursor(px, py) {
+  if (mouse.state !== 'idle') return;
+  for (const r of [...currentRects()].reverse()) {
+    const nr = normalizeRect(r);
+    const h = hitHandle(nr, px, py);
+    if (h) { canvas.style.cursor = RESIZE_CURSORS[h]; return; }
+    if (hitRect(nr, px, py)) { canvas.style.cursor = 'move'; return; }
+  }
+  canvas.style.cursor = 'crosshair';
+}
+
+// ── Mouse events ──────────────────────────────────────────────────────────────
+canvas.addEventListener('mousedown', e => {
+  if (e.button !== 0) return;
+  const { x, y } = scalePoint(e.clientX, e.clientY);
+
+  // check handles of selected rect first
+  if (selectedId) {
+    const r = getRect(selectedId);
+    if (r) {
+      const nr = normalizeRect(r);
+      const h = hitHandle(nr, x, y);
+      if (h) {
+        mouse = { state: 'resize', startX: x, startY: y, rectId: selectedId, handle: h,
+                  origRect: { ...nr } };
+        return;
+      }
+    }
+  }
+
+  // check all rects for drag
+  for (const r of [...currentRects()].reverse()) {
+    const nr = normalizeRect(r);
+    const h = hitHandle(nr, x, y);
+    if (h) {
+      selectRect(r.id);
+      mouse = { state: 'resize', startX: x, startY: y, rectId: r.id, handle: h,
+                origRect: { ...nr } };
+      return;
+    }
+    if (hitRect(nr, x, y)) {
+      selectRect(r.id);
+      mouse = { state: 'drag', startX: x, startY: y, rectId: r.id,
+                origRect: { ...r } };
+      return;
+    }
+  }
+
+  // start drawing
+  selectRect(null);
+  const newRect = { id: nextId++, x, y, w: 0, h: 0, label: lastLabel, color: pickColor() };
+  currentImg().rects.push(newRect);
+  mouse = { state: 'draw', startX: x, startY: y, rectId: newRect.id, handle: null, origRect: null };
+  draw();
+});
+
+canvas.addEventListener('mousemove', e => {
+  const { x, y } = scalePoint(e.clientX, e.clientY);
+  updateCursor(x, y);
+
+  if (mouse.state === 'idle') return;
+
+  const dx = x - mouse.startX;
+  const dy = y - mouse.startY;
+  const r  = getRect(mouse.rectId);
+  if (!r) return;
+
+  if (mouse.state === 'draw') {
+    r.w = x - r.x;
+    r.h = y - r.y;
+  } else if (mouse.state === 'drag') {
+    r.x = mouse.origRect.x + dx;
+    r.y = mouse.origRect.y + dy;
+  } else if (mouse.state === 'resize') {
+    const o = mouse.origRect;
+    if (mouse.handle === 'tl') { r.x = o.x + dx; r.y = o.y + dy; r.w = o.w - dx; r.h = o.h - dy; }
+    if (mouse.handle === 'tr') {                   r.y = o.y + dy; r.w = o.w + dx; r.h = o.h - dy; r.x = o.x; }
+    if (mouse.handle === 'br') {                                    r.w = o.w + dx; r.h = o.h + dy; r.x = o.x; r.y = o.y; }
+    if (mouse.handle === 'bl') { r.x = o.x + dx;                   r.w = o.w - dx; r.h = o.h + dy; r.y = o.y; }
+  }
+  draw();
+});
+
+canvas.addEventListener('mouseup', e => {
+  if (mouse.state === 'draw') {
+    const r = getRect(mouse.rectId);
+    if (r) {
+      const nr = normalizeRect(r);
+      Object.assign(r, nr);
+      if (r.w < MIN_SIZE || r.h < MIN_SIZE) {
+        // discard tiny rects
+        currentImg().rects = currentImg().rects.filter(x => x.id !== r.id);
+        draw(); updateSidebar(); return;
+      }
+      selectRect(r.id);
+      if (r.label) {
+        // label was pre-filled from lastLabel — trigger auto-next
+        draw(); updateSidebar();
+        autoNextIfEnabled();
+      } else {
+        labelInput.focus();
+      }
+    }
+  } else if (mouse.state === 'resize') {
+    const r = getRect(mouse.rectId);
+    if (r) { const nr = normalizeRect(r); Object.assign(r, nr); }
+  }
+  mouse.state = 'idle';
+  draw();
+  updateSidebar();
+});
+
+canvas.addEventListener('mouseleave', () => {
+  if (mouse.state !== 'idle') {
+    if (mouse.state === 'draw') {
+      const r = getRect(mouse.rectId);
+      if (r && (Math.abs(r.w) < MIN_SIZE || Math.abs(r.h) < MIN_SIZE)) {
+        currentImg().rects = currentImg().rects.filter(x => x.id !== r.id);
+      } else if (r) {
+        const nr = normalizeRect(r); Object.assign(r, nr);
+      }
+    }
+    mouse.state = 'idle';
+    draw(); updateSidebar();
+  }
+});
+
+// ── Selection ─────────────────────────────────────────────────────────────────
+function selectRect(id) {
+  selectedId = id;
+  labelEditor.classList.toggle('visible', !!id);
+  if (id) {
+    const r = getRect(id);
+    labelInput.value = r ? r.label : '';
+  }
+  updateSidebar();
+}
+
+labelInput.addEventListener('input', () => {
+  const r = getRect(selectedId);
+  if (r) { r.label = labelInput.value; lastLabel = labelInput.value; draw(); updateSidebar(); }
+});
+
+labelInput.addEventListener('keydown', e => {
+  if (e.key === 'Enter') { labelInput.blur(); autoNextIfEnabled(); }
+});
+
+labelInput.addEventListener('blur', () => {
+  if (labelInput.value.trim()) autoNextIfEnabled();
+});
+
+// ── Sidebar ───────────────────────────────────────────────────────────────────
+function updateSidebar() {
+  const rects = currentRects();
+  rectCount.textContent = rects.length;
+  rectList.innerHTML = '';
+
+  for (const r of rects) {
+    const item = document.createElement('div');
+    item.className = 'rect-item' + (r.id === selectedId ? ' selected' : '');
+
+    const top = document.createElement('div');
+    top.className = 'rect-item-top';
+
+    const dot = document.createElement('div');
+    dot.className = 'rect-color-dot';
+    dot.style.background = r.color;
+
+    const lbl = document.createElement('div');
+    lbl.className = 'rect-label-text';
+    lbl.textContent = r.label || `Box ${r.id}`;
+
+    const del = document.createElement('button');
+    del.className = 'rect-delete-btn';
+    del.textContent = '×';
+    del.title = 'Delete';
+    del.addEventListener('click', ev => {
+      ev.stopPropagation();
+      currentImg().rects = currentImg().rects.filter(x => x.id !== r.id);
+      if (selectedId === r.id) selectRect(null);
+      draw(); updateSidebar();
+    });
+
+    const coords = document.createElement('div');
+    coords.className = 'rect-coords';
+    coords.textContent = `x:${Math.round(r.x)} y:${Math.round(r.y)} ${Math.round(r.w)}×${Math.round(r.h)}`;
+
+    top.append(dot, lbl, del);
+    item.append(top, coords);
+    item.addEventListener('click', () => { selectRect(r.id); draw(); });
+    rectList.appendChild(item);
+  }
+}
+
+// ── Image loading ─────────────────────────────────────────────────────────────
+btnOpen.addEventListener('click', () => fileInput.click());
+
+fileInput.addEventListener('change', () => {
+  const files = Array.from(fileInput.files);
+  if (!files.length) return;
+
+  // revoke old URLs
+  images.forEach(i => URL.revokeObjectURL(i.url));
+
+  images = files.map(f => ({ file: f, url: URL.createObjectURL(f), rects: [] }));
+  imgIdx = 0;
+  colorIdx = 0;
+  nextId = 1;
+  selectedId = null;
+  loadImage(0);
+  fileInput.value = '';
+});
+
+function loadImage(idx) {
+  imgIdx = idx;
+  const img = images[idx];
+  dropZone.style.display = 'none';
+  canvasCont.style.display = 'inline-block';
+
+  baseImg.onload = () => {
+    canvas.width  = baseImg.naturalWidth;
+    canvas.height = baseImg.naturalHeight;
+    selectRect(null);
+    draw();
+    updateSidebar();
+    updateNav();
+  };
+  baseImg.src = img.url;
+}
+
+// ── Navigation ────────────────────────────────────────────────────────────────
+btnPrev.addEventListener('click', () => { if (imgIdx > 0) loadImage(imgIdx - 1); });
+btnNext.addEventListener('click', () => { if (imgIdx < images.length - 1) loadImage(imgIdx + 1); });
+
+document.addEventListener('keydown', e => {
+  if (document.activeElement === labelInput) return;
+  if (e.key === ' ') e.preventDefault();
+  if (e.key === 'ArrowLeft'  && imgIdx > 0)                  loadImage(imgIdx - 1);
+  if ((e.key === 'ArrowRight' || e.key === ' ') && imgIdx < images.length - 1) loadImage(imgIdx + 1);
+  if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId) {
+    currentImg().rects = currentImg().rects.filter(x => x.id !== selectedId);
+    selectRect(null); draw(); updateSidebar();
+  }
+  if (e.key === 'Escape') { selectRect(null); draw(); }
+});
+
+function updateNav() {
+  const n = images.length;
+  navInfo.textContent  = n ? `${imgIdx + 1} / ${n}` : 'No images';
+  btnPrev.disabled = imgIdx <= 0;
+  btnNext.disabled = imgIdx >= n - 1;
+}
+
+// ── Export ────────────────────────────────────────────────────────────────────
+btnExport.addEventListener('click', () => {
+  const data = images.map(img => ({
+    filename: img.file.name,
+    annotations: img.rects.map(r => ({
+      id: r.id,
+      label: r.label,
+      x: Math.round(r.x),
+      y: Math.round(r.y),
+      width:  Math.round(r.w),
+      height: Math.round(r.h),
+    })),
+  }));
+
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'labels.json';
+  a.click();
+  URL.revokeObjectURL(a.href);
+});
+
+// ── Export YOLO ───────────────────────────────────────────────────────────────
+document.getElementById('btn-export-yolo').addEventListener('click', async () => {
+  // Build ordered class list from all annotations across all images
+  const classSet = [];
+  for (const img of images) {
+    for (const r of img.rects) {
+      const lbl = r.label.trim();
+      if (lbl && !classSet.includes(lbl)) classSet.push(lbl);
+    }
+  }
+
+  const zip = new JSZip();
+
+  for (const img of images) {
+    const w = await getImageNaturalSize(img.url, 'width');
+    const h = await getImageNaturalSize(img.url, 'height');
+
+    const lines = img.rects
+      .filter(r => r.label.trim())
+      .map(r => {
+        const classId = classSet.indexOf(r.label.trim());
+        const cx = (r.x + r.w / 2) / w;
+        const cy = (r.y + r.h / 2) / h;
+        const nw = r.w / w;
+        const nh = r.h / h;
+        return `${classId} ${cx.toFixed(6)} ${cy.toFixed(6)} ${nw.toFixed(6)} ${nh.toFixed(6)}`;
+      });
+
+    const baseName = img.file.name.replace(/\.[^.]+$/, '');
+    zip.file(`labels/${baseName}.txt`, lines.join('\n'));
+  }
+
+  zip.file('classes.txt', classSet.join('\n'));
+
+  const blob = await zip.generateAsync({ type: 'blob' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'yolo_labels.zip';
+  a.click();
+  URL.revokeObjectURL(a.href);
+});
+
+function getImageNaturalSize(url, dim) {
+  return new Promise(resolve => {
+    const img = new Image();
+    img.onload = () => resolve(dim === 'width' ? img.naturalWidth : img.naturalHeight);
+    img.src = url;
+  });
+}
+
+// ── Presets ───────────────────────────────────────────────────────────────────
+const CHIP_COLORS = [
+  '#3b82f6','#10b981','#f59e0b','#8b5cf6','#ec4899',
+  '#06b6d4','#f97316','#84cc16','#6366f1','#e94560',
+];
+
+const DEFAULT_PRESETS = [
+  { name: 'Default', labels: ['ObjectA', 'ObjectB'] },
+];
+
+let presets = JSON.parse(localStorage.getItem('labeler-presets') || 'null') || DEFAULT_PRESETS;
+let activePreset = null;
+
+const presetSelect   = document.getElementById('preset-select');
+const presetChips    = document.getElementById('preset-chips');
+const btnManage      = document.getElementById('btn-manage-presets');
+const presetModal    = document.getElementById('preset-modal');
+const modalList      = document.getElementById('modal-preset-list');
+const modalNewInput  = document.getElementById('modal-new-preset');
+const modalAddBtn    = document.getElementById('modal-add-preset-btn');
+const modalCloseBtn  = document.getElementById('modal-close-btn');
+
+function savePresets() {
+  localStorage.setItem('labeler-presets', JSON.stringify(presets));
+}
+
+function renderPresetSelect() {
+  const prev = presetSelect.value;
+  presetSelect.innerHTML = '<option value="">— None —</option>';
+  presets.forEach((p, i) => {
+    const opt = document.createElement('option');
+    opt.value = i;
+    opt.textContent = p.name;
+    presetSelect.appendChild(opt);
+  });
+  // restore selection if still valid
+  if (prev !== '' && presets[+prev]) presetSelect.value = prev;
+  renderChips();
+}
+
+function renderChips() {
+  presetChips.innerHTML = '';
+  const idx = presetSelect.value;
+  if (idx === '') { activePreset = null; return; }
+  activePreset = presets[+idx];
+  if (!activePreset) return;
+  activePreset.labels.forEach((lbl, i) => {
+    const chip = document.createElement('button');
+    chip.className = 'preset-chip';
+    chip.textContent = lbl;
+    chip.style.background = CHIP_COLORS[i % CHIP_COLORS.length];
+    chip.title = `Apply label "${lbl}"`;
+    chip.addEventListener('click', () => {
+      lastLabel = lbl;
+      if (!selectedId) return;
+      const r = getRect(selectedId);
+      if (!r) return;
+      r.label = lbl;
+      labelInput.value = lbl;
+      draw();
+      updateSidebar();
+      autoNextIfEnabled();
+    });
+    presetChips.appendChild(chip);
+  });
+}
+
+presetSelect.addEventListener('change', renderChips);
+
+// ── Modal ─────────────────────────────────────────────────────────────────────
+btnManage.addEventListener('click', () => {
+  renderModalList();
+  presetModal.classList.add('open');
+});
+modalCloseBtn.addEventListener('click', () => presetModal.classList.remove('open'));
+presetModal.addEventListener('click', e => { if (e.target === presetModal) presetModal.classList.remove('open'); });
+
+modalAddBtn.addEventListener('click', () => {
+  const name = modalNewInput.value.trim();
+  if (!name) return;
+  presets.push({ name, labels: [] });
+  savePresets();
+  modalNewInput.value = '';
+  renderModalList();
+  renderPresetSelect();
+});
+modalNewInput.addEventListener('keydown', e => { if (e.key === 'Enter') modalAddBtn.click(); });
+
+function renderModalList() {
+  modalList.innerHTML = '';
+  presets.forEach((preset, pi) => {
+    const item = document.createElement('div');
+    item.className = 'modal-preset-item';
+
+    const header = document.createElement('div');
+    header.className = 'modal-preset-header';
+
+    const name = document.createElement('div');
+    name.className = 'modal-preset-name';
+    name.textContent = preset.name;
+
+    const del = document.createElement('button');
+    del.className = 'modal-preset-del';
+    del.textContent = '×';
+    del.title = 'Delete preset';
+    del.addEventListener('click', () => {
+      presets.splice(pi, 1);
+      savePresets();
+      renderModalList();
+      renderPresetSelect();
+    });
+
+    header.append(name, del);
+
+    const chips = document.createElement('div');
+    chips.className = 'modal-label-chips';
+    preset.labels.forEach((lbl, li) => {
+      const chip = document.createElement('span');
+      chip.className = 'modal-label-chip';
+      chip.textContent = lbl;
+      const x = document.createElement('button');
+      x.className = 'modal-label-chip-del';
+      x.textContent = '×';
+      x.addEventListener('click', () => {
+        preset.labels.splice(li, 1);
+        savePresets();
+        renderModalList();
+        renderChips();
+      });
+      chip.appendChild(x);
+      chips.appendChild(chip);
+    });
+
+    const addRow = document.createElement('div');
+    addRow.className = 'modal-add-label-row';
+    const inp = document.createElement('input');
+    inp.className = 'modal-input';
+    inp.placeholder = 'Add label…';
+    const addBtn = document.createElement('button');
+    addBtn.className = 'btn-primary';
+    addBtn.textContent = 'Add';
+    const doAdd = () => {
+      const v = inp.value.trim();
+      if (!v || preset.labels.includes(v)) return;
+      preset.labels.push(v);
+      savePresets();
+      inp.value = '';
+      renderModalList();
+      renderChips();
+    };
+    addBtn.addEventListener('click', doAdd);
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter') doAdd(); });
+    addRow.append(inp, addBtn);
+
+    item.append(header, chips, addRow);
+    modalList.appendChild(item);
+  });
+}
+
+renderPresetSelect();
+
+// ── Annotate & Next ───────────────────────────────────────────────────────────
+const btnAutoNext = document.getElementById('btn-autonext');
+let autoNextEnabled = false;
+
+btnAutoNext.addEventListener('click', () => {
+  autoNextEnabled = !autoNextEnabled;
+  btnAutoNext.classList.toggle('active', autoNextEnabled);
+});
+
+function autoNextIfEnabled() {
+  if (!autoNextEnabled) return;
+  if (imgIdx < images.length - 1) {
+    // small delay so the label visually registers before switching
+    setTimeout(() => loadImage(imgIdx + 1), 150);
+  }
+}
+
+// ── Theme ─────────────────────────────────────────────────────────────────────
+const btnTheme = document.getElementById('btn-theme');
+btnTheme.addEventListener('click', () => {
+  const light = document.body.classList.toggle('light');
+  btnTheme.textContent = light ? '🌕' : '🌙';
+});
+
+// ── Init ──────────────────────────────────────────────────────────────────────
+updateNav();
+</script>
+</body>
+</html>
