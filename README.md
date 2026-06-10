@@ -10,6 +10,11 @@ across frames improved from ~4.3% (stock COCO `sports_ball`) to ~99.7% with
 the fine-tuned model combined with the pipeline's motion-blend / batch /
 MOG2-crop multi-pass detection.
 
+## Tooling
+
+Fine-tuning runs and model observability are tracked with
+[wildedge.dev](https://wildedge.dev/).
+
 ## Workflow
 
 1. **Extract frames from a video**
